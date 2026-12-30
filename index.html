@@ -290,10 +290,10 @@ const lessons=['Warehouse access granted','Mine machinery online','Grid connecte
 const materials=['Coal','Sunlight','Natural gas','Wind','Oil','Moving water','Geothermal energy','Uranium']
 const prices=[100,150,200,180,300,250],energy=[100,90,60,70,120,100],emissions=[40,25,2,3,5,4]
 const events=['Severe drought','Heavy cloud cover','Heatwave','No wind','Fuel shortage','Geological activity']
-const impacts=['Each hydroelectric station loses 70% of its output.','Each solar station loses 60% of its output.','Demand rises by 40%. Generation stays the same.','All wind turbines stop.','Fossil fuel operating costs double. Output stays the same.','One geothermal station shuts down.']
+const impacts=['Each hydroelectric station loses 70% of its output.','Each solar station loses 60% of its output.','Demand rises by 40%. Generation stays the same.','All wind stations lose 100% of their output.','Fossil fuel operating costs double. Output and demand stay the same.','One geothermal station loses 100% of its output; any other geothermal station stays online.']
 const points=[6,7,12,9,8,8]
-const plans=['Clean imports','Gas generators','Coal restart','Rolling outages']
-const planInfo=['Rent a clean connection to the next city.','Run emergency gas turbines.','Restart the old coal station.','Protect the hospital and cut power to homes.']
+const plans=['Clean imports','Gas generators','Coal restart','Rolling outages','Maintain current grid']
+const planInfo=['Buy renewable electricity from a neighboring city.','Use natural gas as backup fuel.','Burn coal in the old power station.','Prioritize the hospital and take turns cutting power to homes.','No new station or purchase is needed.']
 const roles=['Chief Engineer','Lead Scientist','Financial Officer']
 const money=n=>'$'+(n*1000).toLocaleString('en-US'), pad=n=>String(n).padStart(2,'0')
 const rnd=a=>a[Math.floor(Math.random()*a.length)]
@@ -311,19 +311,21 @@ let current='',noticeTimeout
 function totals(list=g.chosen){return [prices,energy,emissions].map(arr=>list.reduce((a,b)=>a+arr[b],0))}
 function allowed(list){let [cost,out,pol]=totals(list);return list.length===3&&new Set(list).size>=2&&cost<=700&&out>=250&&pol<=15}
 function code(){return [1,3,5,6].map(i=>g.ids[i]).join('')}
-function damage(){
- let d=g.disaster,[,original]=totals(g.installed),n=i=>g.installed.filter(x=>x===i).length
+function damage(event=g.disaster){
+ let d=event,[,original]=totals(g.installed),n=i=>g.installed.filter(x=>x===i).length
  let loss=[84*n(4),36*n(2),0,70*n(3),0,100*Math.min(1,n(5))][d]||0
- let demand=d===2?350:250
- return {original,loss,net:original-loss,demand}
+ let demand=d===2?350:250,net=original-loss
+ return {original,loss,net,demand,shortfall:Math.max(0,demand-net)}
 }
 function backup(i){
- let costs=[260,110,45,0],d=damage()
- return {cost:costs[i]*(g.disaster===4&&[1,2].includes(i)?2:1),power:i===3?0:180,pol:[0,25,50,0][i],mood:[12,0,-33,-14][i],suitable:i!==3||d.net<d.demand}
+ let costs=[260,110,45,0,0],d=damage()
+ return {cost:costs[i]*(g.disaster===4&&[1,2].includes(i)?2:1),power:[180,180,180,0,0][i],pol:[0,25,50,0,0][i],mood:[12,0,-33,-14,0][i],suitable:Number.isInteger(i)&&i>=0&&i<plans.length&&(d.shortfall===0?i===4:i!==4)}
 }
 function disaster(){
- let a=[2,4];for(let i of new Set(g.installed)){let e=[4,4,1,3,0,5][i];if(!a.includes(e))a.push(e)}
- g.disaster=rnd(a)
+ // Only draw disasters that actually cause a shortage in the installed grid.
+ // Keep existing disaster IDs for animations and saved games.
+ let eligible=[0,1,2,3,5].filter(event=>damage(event).shortfall>0)
+ g.disaster=rnd(eligible.length?eligible:[2])
 }
 function gameScore(){return Math.max(0,g.solved.reduce((s,i)=>s+points[i],0)-g.wrong)}
 function ending(){
@@ -339,7 +341,7 @@ function applyGrid(){
  g.cash-=c;g.pollution+=p;g.supply=Math.min(100,e/2.5);g.mood=clamp(g.mood+16);disaster()
 }
 function applyDisaster(){
- let d=damage();g.supply=Math.min(100,Math.round(d.net/d.demand*100));g.mood=clamp(g.mood-9)
+ let d=damage();g.supply=Math.min(100,Math.round(d.net/d.demand*100));if(d.shortfall>0)g.mood=clamp(g.mood-9)
 }
 function respond(i){
  let b=backup(i),d=damage()
@@ -388,7 +390,7 @@ function jump(m){
  g=fresh()
  Object.assign(g,{ids:old.ids,team:old.team||'Practice',solar:old.solar,cut:old.cut,m,started:true,skipped:true,hours:old.hours>0?old.hours:72})
  if(m>=3){g.chosen=allowed(old.chosen)?old.chosen:[2,3,4];applyGrid();if(old.disaster>=0)g.disaster=old.disaster;applyDisaster()}
- if(m>=4)respond(old.response>=0?old.response:0)
+ if(m>=4){let candidate=old.response>=0?old.response:0;respond(backup(candidate).suitable&&g.cash>=backup(candidate).cost?candidate:damage().shortfall>0?0:4)}
  if(m>=5){g.cash+=100;g.mood=clamp(g.mood+8)}
  save();closePanel();layout(true);refresh();mission()
 }
@@ -474,7 +476,7 @@ const route=n=>'Mission 0'+(n+1)+' / 06 &nbsp;·&nbsp; Manual '+ 'ABCDEF'[n]
 function start(){
  panel('start','Emergency dispatch • 2050','72 hours to save the city',`
  <div class="scene intro"></div><p>A nationwide blackout has stopped factories and water pumps. The hospital is running on backup power. Your team has <strong>72 simulated hours</strong> to rebuild the grid.</p>
- <div class="block stack"><strong>One manual per student</strong><p>1. Chief Engineer controls this device.<br>2. Lead Scientist checks the evidence.<br>3. Financial Officer checks the numbers.</p><div class="quiet">Rotate after each mission. Your written work is worth 50%.</div></div>
+ <div class="block stack"><strong>One manual per student</strong><p>1. Chief Engineer controls this device.<br>2. Lead Scientist checks the evidence.<br>3. Financial Officer checks the numbers.</p><div class="quiet">Rotate after each mission. Everyone completes all six printed pages. The marks printed at the top of each page are paper marks (50 total). The game has a separate score out of 50.</div></div>
  ${field('Team name','team','maxlength="24" placeholder="Use a team nickname" pattern=".*\\S.*"')}<p class="quiet">The clock starts below. You have ${settings.minutes} real minutes. Each wrong answer costs 1 simulated hour, 3 satisfaction points and 1 game point. Lose all time or support and the grid fails.</p>${send('Begin emergency shift')}`,true)
 }
 function mine(){return `<div class="scene"><svg viewBox="0 0 460 110" preserveAspectRatio="none"><path fill="#59506a" d="M0 0H460V110H0Z"/><path fill="#744332" d="M0 27L460 18V110H0Z"/><path fill="#ab6041" d="M0 38L460 58V110H0Z"/><path fill="#392631" d="M0 95L460 73V110H0Z"/><path fill="#101723" d="M60 0H122V110H60Z"/><path stroke="#a6b4cc" d="M73 0V110M110 0V110"/><g class="lift"><rect x="63" y="2" width="55" height="35" fill="#ffa52f"/><rect x="68" y="7" width="45" height="22" fill="#27324a"/><path stroke="#ffa52f" d="M79 7V30M91 7V30M102 7V30"/></g><g fill="#ffeedc" font-size="14"><text x="148" y="18">Sediment and buried organisms</text><text x="148" y="45">More pressure ↓</text><text x="148" y="71">Higher temperature ↓</text><text x="148" y="99">Fuel deposits</text></g></svg></div>`}
@@ -482,31 +484,33 @@ function mission(){
  if(g.transition!==undefined)return success(g.transition)
  if(!g.started)return start()
  const n=g.m,h=route(n),title=names[n]
- if(n===0)panel('first',h,title,`<p>Match each resource by name to its row in Section A. Copy the number on its crate. Each team gets different numbers.</p><div class="tiles">${[3,0,7,4,6,1,2,5].map(i=>'<div class="tile"><b>'+g.ids[i]+'</b>'+materials[i]+'</div>').join('')}</div><p>Which resources can nature replace on a human timescale? Read those four IDs <strong>down the worksheet</strong>, from top to bottom.</p>${entry('Warehouse code',4)}${send('Unlock warehouse')}`,true)
+ if(n===0)panel('first',h,title,`<p>Section A, 01: Match each resource by name to its row. Tick renewable or non-renewable, then copy its crate ID. Each team gets different numbers.</p><div class="tiles">${[3,0,7,4,6,1,2,5].map(i=>'<div class="tile"><b>'+g.ids[i]+'</b>'+materials[i]+'</div>').join('')}</div><p>Section A, 02: Which resources can nature replace on a human timescale? Read those four IDs <strong>down the printed worksheet</strong>, not in screen order.</p>${entry('Warehouse code',4)}${send('Unlock warehouse')}`,true)
  if(n===1){
- if(!g.bStep)panel('second',h,title,mine()+'<p>Read the four events in Section B. Number them from earliest to latest, then enter their letters in that order.</p>'+entry('Event sequence',4,true)+send('Check sequence'),true)
- else panel('trick',h,'One more test','<p>Dead organisms are still being buried today. Why are fossil fuels non-renewable?</p>'+choices(['A. Organisms no longer die.','B. Fossil fuels cannot form naturally.','C. We use them much faster than they form.','D. Fossil fuels formed only once.'])+send('Activate machinery'),true)
+ if(!g.bStep)panel('second',h,title,mine()+'<p>Section B, 01: Watch the elevator and write one change in conditions as depth increases. For 02, number the four printed events from earliest to latest, then enter their letters in that order.</p>'+entry('Event sequence',4,true)+send('Check sequence'),true)
+ else panel('trick',h,'One more test','<p>Dead organisms are still being buried today. Why are fossil fuels non-renewable?</p>'+choices(['A. Organisms no longer die.','B. Fossil fuels cannot form naturally.','C. We use them much faster than they form.','D. Fossil fuels formed only once.'])+'<p>Circle your answer and explain the two rates in Manual B, 03 before submitting.</p>'+send('Activate machinery'),true)
  }
  if(n===2)planner()
  if(n===3){
  panel('disaster','Emergency alert • Manual D',events[g.disaster],`
- <div class="block stack"><strong class="alert">${impacts[g.disaster]}</strong><p>${g.installed.map(i=>sites[i]).join(' + ')}<br>Normal demand is 250 units. Use Section C for production.</p></div>
- ${number('Remaining generation before action (units)')}${number('New city demand (units)','demand')}
- <div class="label">Choose a response • protect the hospital</div>${choices(plans.map((p,i)=>{let b=backup(i);return '<span><strong>'+p+'</strong> · '+money(b.cost)+'<br>+'+b.power+' units · +'+b.pol+' pollution · '+(b.mood>0?'+':'')+b.mood+' satisfaction</span>'}))}
- <p>Rolling outages are only for a shortfall. They keep the hospital running but leave homes without enough power. Aim for 100% supply and at most 40% pollution.</p>
- <div class="hint">Budget ${money(g.cash)} · Pollution ${g.pollution}% · Support ${g.mood}%</div>${send('Deploy response')}`,true)
+ <div class="block stack"><strong class="alert">${impacts[g.disaster]}</strong><p>Your stations: ${g.installed.map(i=>sites[i]).join(' + ')}<br>Normal city demand: 250 units.</p><p>Manual D, 01: copy the emergency and affected source or need.</p></div>
+ <p><strong>Manual D, 02 — Calculate before you respond.</strong> Use your original generation in units from Section C, not the percentage on the city display. Count repeated stations. Lost units reduce generation, not demand.</p>
+ ${number('Units lost','lost')}${number('Remaining generation before action (units)')}${number('New city demand (units)','demand')}${number('Shortfall (enter 0 if there is none)','shortfall')}
+ <div class="label">Manual D, 03 — Choose an emergency response</div><div class="choices">${plans.map((p,i)=>{let b=backup(i);if(i===4&&!b.suitable)return '';return '<label><input type="radio" name="pick" value="'+i+'" required '+(!b.suitable?'disabled':'')+'><span><strong>'+p+'</strong> · '+money(b.cost)+'<br>'+planInfo[i]+'<br>'+ (b.power?'Up to +'+b.power:'0 additional')+' units · +'+b.pol+' pollution · '+(b.mood>0?'+':'')+b.mood+' satisfaction'+(!b.suitable?'<br><small>Not needed without a shortfall</small>':'')+'</span></label>'}).join('')}</div>
+ <p>If there is a shortfall, compare your budget, extra power and pollution. The listed extra power is maximum backup capacity; the city only uses what it needs. Rolling outages protect the hospital but leave some homes without electricity. If there is no shortfall, maintain your current grid. Your goal is 100% supply and at most 40% city pollution; other affordable responses may still unlock the next mission, but change your ending.</p>
+ <div class="hint">Budget ${money(g.cash)} · Pollution ${g.pollution}% · Support ${g.mood}%</div>
+ <p>Manual D, 03: name an alternative energy source that could help and explain your chosen response. If no extra power is needed, explain why and name a possible backup. If you chose outages, name a source that could restore the missing power later. Then answer 04 about the risk of using only one source.</p>${send('Deploy response')}`,true)
  }
  if(n===4)panel('minister',h,'The corrupt minister',`
  <div class="scene"><svg viewBox="0 0 440 110"><g class="minister"><path fill="#090f21" d="M17 110L23 78L55 65H109L141 78L150 110Z"/><path fill="#e4f3ff" d="M57 68H108L82 111Z"/><path fill="#ef4357" d="M75 69H89L85 80L90 102L82 110L74 102L79 80Z"/><rect fill="#db9665" x="51" y="14" width="61" height="54" rx="12"/><path fill="#cdd6e3" d="M46 35V13H54V6H107V11H117V35H107V21H57V35Z"/><path fill="#12192c" d="M48 31H115V36H108V46H87V36H77V46H55V36H48Z"/><path d="M70 54L94 52L87 60H76Z" fill="white"/></g><g fill="#fff" font-size="17"><text x="164" y="40">“Approve all eight claims.</text><text x="164" y="66">I’ll give you $200,000!”</text></g></svg></div>
- <p>Check each claim in Section E. Correct the false ones on paper. Send the true and false answers as eight digits, in printed order.</p>${entry('Security code',8)}${send('Submit evidence')}
+ <p>Manual E, 01: tick true or false for all eight claims. Rewrite the false claims only. For 02, enter eight digits in the printed order: true = 1, false = 0. Include the leading zeros.</p>${entry('Security code',8)}${send('Submit evidence')}
  ${btn('bribe','Accept the offer')}`,true)
  if(n===5){
  if(!g.unlocked){
- panel('gate','Hospital offline • Manual F','Final clearance',`<p>The hospital has lost mains power. Get your final page ready. Once cleared, you have <strong>${settings.final} minutes</strong> or the remaining city time, whichever runs out first.</p><div class="block">The city clock is on hold until clearance.</div>${settings.gate?field('Teacher PIN','pin','type="password" inputmode="numeric" maxlength="8"'):''}${send('Start final countdown')}`,true)
+ panel('gate','Hospital offline • Manual F','Final clearance',`<p>A local electrical fault has disconnected the hospital, even if the city grid has power. Get Manual F ready. Once cleared, you have <strong>${settings.final} minutes</strong> or the remaining city time, whichever runs out first.</p><div class="block">The city clock is on hold until clearance.</div>${settings.gate?field('Teacher PIN','pin','type="password" inputmode="numeric" maxlength="8"'):''}${send('Start final countdown')}`,true)
  }else{
  let q=g.q,qs=['A country has strong winds, little rainfall and few fossil fuels. Which source is most suitable?','A forest takes 40 years to regrow. People clear the entire forest every 10 years. Is this sustainable?','A city replaces every coal station with solar panels. It has no batteries or backup. What happens?','A solar station produces '+g.solar+' units. Cloud reduces production by '+g.cut+'%. How many units remain?']
  let opts=[['Coal','Hydroelectric','Wind','Natural gas'],['Yes, trees can grow back.','No, the trees need longer to regrow.','Yes, if the city plants seeds after each harvest.'],['Electricity demand falls to zero.','Nighttime electricity runs short.','Panels store all the extra daytime power.']]
- panel('final',h,'Hospital circuit '+(q+1)+' / 4','<div class="spread"><span class="danger">Backup remaining</span><span class="timer" id="timer"></span></div><p>'+qs[q]+'</p>'+(q===3?number('Remaining units'):choices(opts[q]))+send(q===3?'Restore power':'Connect circuit'),true)
+ panel('final',h,'Hospital circuit '+(q+1)+' / 4','<div class="spread"><span class="danger">Backup remaining</span><span class="timer" id="timer"></span></div><p>'+qs[q]+'</p><p class="quiet">'+(q===3?'Copy both numbers, calculate the energy left and explain why your result is reasonable on Manual F.':'Write your answer and reason in Manual F before choosing.')+'</p>'+(q===3?number('Remaining units'):choices(opts[q]))+send(q===3?'Restore hospital connection':'Connect circuit'),true)
  }}
  if(n===6)results()
 }
@@ -521,17 +525,17 @@ function planner(){
  const full=g.chosen.length===3
  panel('plan',route(2),'Build your power grid',`
  <p>Install <strong>three stations</strong>, at most two per site. The new grid replaces your 10% backup supply.</p>
- <div class="block">At least 250 units &nbsp;·&nbsp; At most 15 pollution points<br>Spend no more than $700,000.</div>
- <p>Select sites on the map or use the list. Copy each row from Section C, then add the columns on paper.</p>
+ <div class="block">At least 250 energy units &nbsp;·&nbsp; At most 15 <strong>added</strong> pollution points<br>Spend no more than $700,000.</div>
+ <p>Use the map or list. Choose exactly three stations, then copy their values from Manual C and add each column. The pollution limit applies only to your three stations, not the existing city pollution. Record one advantage and one risk of your mix before construction.</p>
  <div class="row">${g.chosen.map((i,k)=>btn('drop'+k,sites[i]+' ×')).join('')}${!full?btn('list','+ Select site','primary'):''}</div>
- ${full?number('Total cost in dollars (no commas)','cost')+number('Total energy units')+number('Total pollution points','pol')+send('Construct grid'):btn('close','Choose on map','','target')}`,full)
+ ${full?number('Total cost in dollars (no commas)','cost')+number('Total energy units')+number('Total added pollution points','pol')+send('Construct grid'):btn('close','Choose on map','','target')}`,full)
 }
 function success(n){
  const info=[
  'The doors are open. The construction crew can now reach the equipment.',
  'The drill is running. New fuel takes millions of years to form. We burn it much faster.',
- 'Your stations produce '+totals()[1]+' units. You spent '+money(totals()[0])+' and added '+totals()[2]+' pollution points.',
- (plans[g.response]||'')+' brings the grid to '+g.supply+'% of demand. '+(g.supply<100?'“We’re taking turns using the lights!”':'“Our fridges are finally cold again!”'),
+ 'Your stations produce '+totals()[1]+' units. You spent '+money(totals()[0])+' and added '+totals()[2]+' pollution points. Keep the actual energy units for Section D, even if the city displays 100% supply.',
+ (g.response===4?'No extra generation was needed. Your current grid meets demand.':(plans[g.response]||'')+' brings the grid to '+g.supply+'% of demand. '+(g.supply<100?'“We’re taking turns using the lights!”':'“Our fridges are finally cold again!”')),
  'Investigators recovered $100,000. The city has one last emergency. Ask your teacher for final clearance.'
  ][n]
  let scene=n===0?'<div class="scene open"><svg viewBox="0 0 430 110"><path fill="#ffc32c" d="M147 77V56H183V21H225L240 65H253V82H147ZM257 20H263V82H306V86H257Z"/><path fill="#0a2035" d="M189 29H220L229 55H189Z"/><rect x="269" y="42" width="40" height="39" fill="#ea8f4b"/><circle cx="170" cy="82" r="17" fill="#050e1d"/><circle cx="229" cy="82" r="17" fill="#050e1d"/></svg></div>':n===1?'<div class="scene"><div class="drill">⚙</div></div>':''
@@ -543,16 +547,16 @@ function success(n){
 }
 function results(){
  let [name,line]=ending()
- let score=gameScore(),combined=g.mark===null?'Pending':(score+g.mark)+' / 100'
- panel('results',g.failed?'Grid failure':'Shift complete',name,`
+ let score=gameScore(),combined=g.mark===null?'Pending':Math.round((score+g.mark)*10)/10+' / 100'
+ panel('results',g.failed?'Grid failure':g.mark===null?'Shift complete • provisional ending':'Shift complete',name,`
  ${medal(name)}<p>${line}</p>
- <div class="summary">${[['Supply',g.supply+'%'],['Government budget',money(g.cash)],['Pollution',g.pollution+'%'],['Satisfaction',g.mood+'%'],['Game score',score+' / 50'],['Manual score',g.mark===null?'Awaiting mark':g.mark+' / 50']].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')}</div>
+ <div class="summary">${[['Supply',g.supply+'%'],['Government budget',money(g.cash)],['Pollution',g.pollution+'%'],['Satisfaction',g.mood+'%'],['Game score',score+' / 50'],['Average paper score',g.mark===null?'Awaiting teacher':g.mark+' / 50']].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')}</div>
  <div class="spread"><span>Team score</span><span class="score">${combined}</span></div>
- <div class="block"><span class="hint">${g.failed?'Attempt':'Completion'} code</span><h3>${g.idsCode}</h3><p>Record this on each manual. Your teacher scores all three copies and enters the average.</p></div>
+ <div class="block"><span class="hint">${g.failed?'Attempt':'Completion'} code</span><h3>${g.idsCode}</h3><p>Manual F shift report: record your city code and game score now. Your teacher marks each manual out of 50 and enters the average. The ending may update after marking; record the final ending, your own manual mark, team total and teacher-assigned class rank then.</p></div>
  ${btn('auth','Teacher scoring','primary','shield')}<div class="row">${btn('close','View city')}${btn('save','Save report')}</div>`)
 }
 function manual(){panel('manual','Team progress','Missions and roles',`
- <p>Use your printed manual. Write down your own answers before the engineer enters them.</p>
+ <p>Use your printed manual. Write down your own answers before the engineer enters them. A completed mission cannot be reopened without starting a practice attempt. Paper marks and game points are two separate scores out of 50.</p>
  <div class="block stack">${names.slice(0,6).map((s,i)=>'<div class="spread '+(g.m===i?'good':'')+'"><span>'+'ABCDEF'[i]+' &nbsp; '+s+'</span><span class="hint">'+(g.solved.includes(i)?'Complete':g.m===i?'Current':'Locked')+'</span></div>').join('')}</div>
  <p>Student roles for this mission</p>${roles.map((s,i)=>'<div class="spread"><span>'+s+'</span><strong>Student '+((Math.min(5,g.m)+i)%3+1)+'</strong></div>').join('')}<p class="quiet">Drag the city to explore. Zoom with + and −. Use the target to return to the center.</p>`)}
 function settingsPage(){
@@ -566,15 +570,15 @@ function solutions(){
  panel('solutions','Teacher controls','Live answer key',`
  <div class="block stack"><p>A. ${code()} • Sunlight, wind, moving water and geothermal.</p>
  <p>B. FURL then C. Consumption is faster than formation.</p>
- <p>C. Solar + wind + hydro = $680,000 / 250 / 10. Current selection = ${money(cb[0])} / ${cb[1]} / ${cb[2]}. ${allowed(g.chosen)?'Valid':'Incomplete or over limits.'}</p>
- <p>D. ${g.disaster<0?'Drawn on construction.':events[g.disaster]+'. '+d.original+' − '+d.loss+' = '+d.net+' units. Demand '+d.demand+'. Clean imports keep pollution low.'}</p>
+ <p>C. All valid combinations (cost / units / added pollution):<br>Solar + wind + hydro: $680,000 / 250 / 10.<br>Solar + 2 geothermal: $700,000 / 260 / 10.<br>2 wind + hydro: $660,000 / 260 / 11.<br>Wind + 2 geothermal: $680,000 / 270 / 11.<br>Current selection: ${money(cb[0])} / ${cb[1]} / ${cb[2]}. ${allowed(g.chosen)?'Valid':'Incomplete or over limits.'}</p>
+ <p>D. ${g.disaster<0?'Drawn on construction.':events[g.disaster]+'. Lost units '+d.loss+'. '+d.original+' − '+d.loss+' = '+d.net+' units remaining. New demand '+d.demand+'. Shortfall '+d.shortfall+'. '+(d.shortfall?'Clean imports keep pollution low.':'Maintain the current grid. No extra power needed.')}</p>
  <p>E. 00010101 • False, false, false, true, false, true, false, true.</p>
  <p>F. Wind. No. Night shortage. ${g.solar} × ${100-g.cut}% = ${g.solar*(100-g.cut)/100}.</p></div>${btn('control','Back to controls')}`)
 }
 function control(){
  paused=true
  panel('control','Teacher controls • Clock paused','Manage this device',`
- ${g.m===6?number('Average manual score out of 50','mark','max="50" value="'+(g.mark??'')+'"')+send('Record mark'):''}
+ ${g.m===6?field('Average manual score out of 50 (round to 1 decimal)','mark','type="number" min="0" max="50" step="0.1" value="'+(g.mark??'')+'"')+send('Record mark'):''}
  <div class="row">${btn('solutions','Live answer key')}${btn('share','Share QR code')}</div><hr>
  <div class="row">${number('Full shift (minutes)','duration','max="180" value="'+settings.minutes+'"')}${number('Final (minutes)','finalTime','max="30" value="'+settings.final+'"')}</div>
  ${g.m===6?'':field('Simulated hours remaining','hours','type="number" min="0.01" max="72" step="0.01" value="'+Math.max(.01,g.hours).toFixed(2)+'"')}
@@ -583,7 +587,7 @@ function control(){
  ${btn('apply','Apply settings','primary')}<hr>
  <label>Practice • replaces this attempt<select id="skip">${names.slice(0,6).map((s,i)=>'<option value="'+i+'">'+(i+1)+'. '+s+'</option>').join('')}</select></label>
  <div class="row">${btn('jump','Jump to mission')}${btn('reset','Reset team','danger')}</div>
- <p class="quiet">Jumping starts a practice run. Reset creates a new team and code. Settings stay on this device.</p>`,g.m===6)
+ <p class="quiet">Jumping starts a practice run and replaces the current attempt. Reset creates a new team and code. Settings and PIN changes apply only to this device.</p>`,g.m===6)
 }
 function confirmChange(action){
  let m=$('skip').value
@@ -660,7 +664,7 @@ modal.onsubmit=e=>{
  e.preventDefault()
  const key=$('key')?.value.trim().toUpperCase()
  if(current==='auth')return $('pin').value===settings.pin?control():error('Incorrect teacher PIN.')
- if(current==='control'){g.mark=+$('mark').value;save();closePanel();results();return}
+ if(current==='control'){let v=+$('mark').value;if($('mark').value.trim()===''||!Number.isFinite(v)||v<0||v>50)return error('Enter the average manual mark from 0 to 50.');g.mark=Math.round(v*10)/10;save();closePanel();results();return}
  if(current==='gate'){
  if(settings.gate&&$('pin').value!==settings.pin)return error('Teacher clearance required.')
  g.unlocked=true;last=Date.now();save();refresh();mission();return
@@ -678,8 +682,12 @@ modal.onsubmit=e=>{
  completed();break}
  case 'disaster':{
  let d=damage(),i=picked(),b=backup(i)
- if(+$('num').value!==d.net||+$('demand').value!==d.demand)return fail('Recheck generation and demand separately.')
- if(!b.suitable||g.cash<b.cost)return fail('Your response does not fit the emergency.')
+ if(+$('lost').value!==d.loss)return fail('Recheck units lost. Apply the alert only to affected stations.')
+ if(+$('num').value!==d.net)return fail('Recheck remaining generation: original generation minus lost units.')
+ if(+$('demand').value!==d.demand)return fail('Recheck demand separately. Only a change in demand changes this value.')
+ if(+$('shortfall').value!==d.shortfall)return fail('Recheck shortfall: new demand minus remaining generation, or 0 if supply is sufficient.')
+ if(!b.suitable)return fail('Your response does not fit the emergency.')
+ if(g.cash<b.cost)return fail('Your city cannot afford this response. Choose another plan.')
  respond(i);if(!g.mood)return finish(true);completed();break}
  case 'minister':key==='00010101'?completed():fail();break
  case 'final':
